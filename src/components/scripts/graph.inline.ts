@@ -10,7 +10,10 @@ import { cssColorToRgb } from "./cssColor";
     return getCurrentGraphSlug();
   }
 
-  function loadScript(src, integrity) {
+  // `globalName` is the global the script defines: a site that loads its own copy (self-hosted,
+  // or preloaded) has it already, and nothing is requested from the CDN (#46).
+  function loadScript(src, integrity, globalName) {
+    if (window[globalName]) return Promise.resolve();
     var existing = document.querySelector('script[src="' + src + '"]');
     if (existing) return Promise.resolve();
     return new Promise(function (resolve, reject) {
@@ -36,10 +39,12 @@ import { cssColorToRgb } from "./cssColor";
         loadScript(
           "https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js",
           "sha384-LxfWGZyh6PaLjBRPf7NWiEYs9Mn0UQ6ZmqbLLZhxlOBBNWF2a2K0Pfc5efkrNnhQ",
+          "d3",
         ),
         loadScript(
           "https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js",
           "sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv",
+          "PIXI",
         ),
       ]).catch(function (err) {
         // Try again on the next render.
@@ -50,8 +55,8 @@ import { cssColorToRgb } from "./cssColor";
     return librariesPromise;
   }
 
-  function showLoadError(container) {
-    container.textContent = "Graph could not load. Check your network connection.";
+  function showLoadError(container, message) {
+    container.textContent = message || "Graph could not load. Check your network connection.";
     container.style.display = "flex";
     container.style.alignItems = "center";
     container.style.justifyContent = "center";
@@ -235,18 +240,31 @@ import { cssColorToRgb } from "./cssColor";
       var visitedFill = { color: tertiary, alpha: 1 };
 
       var app = new PIXI.Application();
-      await app.init({
-        width: width,
-        height: height,
-        antialias: true,
-        backgroundAlpha: 0,
-        resolution: window.devicePixelRatio || 1,
-        autoDensity: true,
-        eventMode: "static",
-        // Rendered on demand (see requestRender), not on every frame: a graph at
-        // rest costs nothing.
-        autoStart: false,
-      });
+      try {
+        await app.init({
+          width: width,
+          height: height,
+          antialias: true,
+          backgroundAlpha: 0,
+          resolution: window.devicePixelRatio || 1,
+          autoDensity: true,
+          eventMode: "static",
+          // Rendered on demand (see requestRender), not on every frame: a graph at
+          // rest costs nothing.
+          autoStart: false,
+        });
+      } catch (err) {
+        // No WebGL / WebGPU (disabled, blocked, or a GPU-less headless browser): say so
+        // instead of leaving an empty box (#46).
+        console.error("[Graph] Could not start the renderer:", err);
+        try {
+          app.destroy(true);
+        } catch (_) {
+          // nothing was created
+        }
+        showLoadError(graph, "Graph could not be drawn: this browser could not start WebGL.");
+        return function () {};
+      }
       app.ticker.stop();
       // PixiJS's system ticker (pointer-over checks, the renderer's scheduled GC tasks) would
       // otherwise keep a requestAnimationFrame loop running for as long as a graph exists, idle
@@ -291,8 +309,12 @@ import { cssColorToRgb } from "./cssColor";
       var dragStartTime = 0;
       var dragging = false;
       var currentTransform = d3.zoomIdentity;
-      // Labels fade in when zoomed in (and show for the hovered node).
-      var zoomLabelOpacity = 0;
+      // Labels fade in when zoomed in (and show for the hovered node). Also before the first
+      // zoom: `opacityScale` applies to the initial view too (#46).
+      function labelOpacity(k) {
+        return Math.max((k * opacityScale - 1) / 3.75, 0);
+      }
+      var zoomLabelOpacity = labelOpacity(currentTransform.k);
 
       function nodeColor(d) {
         var isCurrent = d.id === slug;
@@ -545,7 +567,7 @@ import { cssColorToRgb } from "./cssColor";
           currentTransform = event.transform;
           stage.scale.set(currentTransform.k, currentTransform.k);
           stage.position.set(currentTransform.x, currentTransform.y);
-          zoomLabelOpacity = Math.max((currentTransform.k * opacityScale - 1) / 3.75, 0);
+          zoomLabelOpacity = labelOpacity(currentTransform.k);
           requestRender();
         };
 
