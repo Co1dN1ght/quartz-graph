@@ -218,26 +218,40 @@ import { cssColorToRgb } from "./cssColor";
         return 2 + Math.sqrt(degree.get(d.id) || 0);
       }
 
-      var styles = getComputedStyle(document.documentElement);
-      var secondary = resolveColor(styles.getPropertyValue("--secondary").trim(), "#c792ea");
-      var tertiary = resolveColor(styles.getPropertyValue("--tertiary").trim(), "#82aaff");
-      var gray = resolveColor(styles.getPropertyValue("--gray").trim(), "#6c6c6c");
-      var lightgray = resolveColor(styles.getPropertyValue("--lightgray").trim(), "#d4d4d4");
-      var dark = resolveColor(styles.getPropertyValue("--dark").trim(), "#1a1a1a");
-      var light = resolveColor(styles.getPropertyValue("--light").trim(), "#f5f5f5");
-      var bodyFont = styles.getPropertyValue("--bodyFont").trim() || "inherit";
+      var bodyFont =
+        getComputedStyle(document.documentElement).getPropertyValue("--bodyFont").trim() ||
+        "inherit";
 
-      var themed = readGraphColors(graph);
-      var pick = function (key, fallback) {
-        return themed[key] || { color: fallback, alpha: 1 };
-      };
-      var nodeFill = pick("node", gray);
-      var focusedFill = pick("focused", secondary);
-      var tagStroke = pick("tag", tertiary);
-      var lineColor = pick("line", lightgray);
-      var lineHighlight = pick("lineHighlight", gray);
-      var labelColor = pick("text", dark);
-      var visitedFill = { color: tertiary, alpha: 1 };
+      // The theme's colours; read again when the theme changes (#45).
+      var light,
+        nodeFill,
+        focusedFill,
+        tagStroke,
+        lineColor,
+        lineHighlight,
+        labelColor,
+        visitedFill;
+      function readColors() {
+        var styles = getComputedStyle(document.documentElement);
+        var secondary = resolveColor(styles.getPropertyValue("--secondary").trim(), "#c792ea");
+        var tertiary = resolveColor(styles.getPropertyValue("--tertiary").trim(), "#82aaff");
+        var gray = resolveColor(styles.getPropertyValue("--gray").trim(), "#6c6c6c");
+        var lightgray = resolveColor(styles.getPropertyValue("--lightgray").trim(), "#d4d4d4");
+        var dark = resolveColor(styles.getPropertyValue("--dark").trim(), "#1a1a1a");
+        light = resolveColor(styles.getPropertyValue("--light").trim(), "#f5f5f5");
+
+        var themed = readGraphColors(graph);
+        var pick = function (key, fallback) {
+          return themed[key] || { color: fallback, alpha: 1 };
+        };
+        nodeFill = pick("node", gray);
+        focusedFill = pick("focused", secondary);
+        tagStroke = pick("tag", tertiary);
+        lineColor = pick("line", lightgray);
+        lineHighlight = pick("lineHighlight", gray);
+        labelColor = pick("text", dark);
+        visitedFill = { color: tertiary, alpha: 1 };
+      }
 
       var app = new PIXI.Application();
       try {
@@ -265,6 +279,7 @@ import { cssColorToRgb } from "./cssColor";
         showLoadError(graph, "Graph could not be drawn: this browser could not start WebGL.");
         return function () {};
       }
+      readColors();
       app.ticker.stop();
       // PixiJS's system ticker (pointer-over checks, the renderer's scheduled GC tasks) would
       // otherwise keep a requestAnimationFrame loop running for as long as a graph exists, idle
@@ -459,19 +474,35 @@ import { cssColorToRgb } from "./cssColor";
         app.render();
       }
 
-      for (var i = 0; i < nodes.length; i++) {
-        var node = nodes[i];
-        var isTagNode = node.id.startsWith("tags/");
+      function drawNode(gfx, node) {
         var color = nodeColor(node);
-
-        var gfx = new PIXI.Graphics();
+        gfx.clear();
         gfx.circle(0, 0, nodeRadius(node));
-        if (isTagNode) {
+        if (node.id.startsWith("tags/")) {
           gfx.fill({ color: light });
           gfx.stroke({ width: 2, color: color.color, alpha: color.alpha });
         } else {
           gfx.fill({ color: color.color, alpha: color.alpha });
         }
+      }
+
+      // The theme changed: new colours for the same graph, which keeps its zoom, pan and
+      // layout (#45).
+      function recolor() {
+        if (stopAnimation) return;
+        readColors();
+        for (var i = 0; i < nodeRenderData.length; i++) {
+          var n = nodeRenderData[i];
+          drawNode(n.gfx, n.simulationData);
+          if (n.label) n.label.style.fill = labelColor.color;
+        }
+        requestRender();
+      }
+
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        var gfx = new PIXI.Graphics();
+        drawNode(gfx, node);
 
         gfx.eventMode = "static";
         gfx.cursor = "pointer";
@@ -615,6 +646,7 @@ import { cssColorToRgb } from "./cssColor";
       simulation.on("tick", requestRender);
       simulation.restart();
       requestRender();
+      dispose.recolor = recolor;
       return dispose;
     }
 
@@ -823,10 +855,12 @@ import { cssColorToRgb } from "./cssColor";
     document.addEventListener("nav", handleNavOnce);
     document.addEventListener("render", handleNav);
 
+    // Recolour the graphs drawn (local and global), keeping their zoom, pan and layout (#45).
+    // A graph not drawn yet reads the colours when it is.
     function handleThemeChange() {
-      renderLocal();
-      if (anyGlobalGraphActive()) {
-        showGlobalGraph();
+      var drawn = localCleanups.concat(globalCleanups);
+      for (var i = 0; i < drawn.length; i++) {
+        if (drawn[i].recolor) drawn[i].recolor();
       }
     }
     document.addEventListener("themechange", handleThemeChange);
