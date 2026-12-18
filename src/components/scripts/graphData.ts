@@ -118,13 +118,28 @@ export function buildGraphData(
   slug: string,
   options: GraphDataOptions,
 ): GraphData {
-  const { links, adjacency, tags } = collectEdges(data, options);
+  // Tag pages (`tags/<tag>`, e.g. tag-page's virtual pages, which are in the content index) are
+  // tag nodes: left out without `showTags`, and for `removeTags` (#46).
+  const { showTags = false, removeTags = [] } = options;
+  const hiddenTags = new Set<string>(
+    removeTags.map((tag) => simplifySlug(("tags/" + tag) as never)),
+  );
+  const hidden = (slug: string) => slug.startsWith("tags/") && (!showTags || hiddenTags.has(slug));
+  let pages = data;
+  if ([...data.keys()].some(hidden)) {
+    pages = new Map();
+    data.forEach((entry, slug) => {
+      if (!hidden(slug)) pages.set(slug, entry);
+    });
+  }
+
+  const { links, adjacency, tags } = collectEdges(pages, options);
 
   let shown: Set<string>;
   if (options.depth >= 0) {
     shown = neighbourhood(adjacency, slug, options.depth);
   } else {
-    shown = new Set(data.keys());
+    shown = new Set(pages.keys());
     tags.forEach((tag) => shown.add(tag));
   }
 
@@ -133,8 +148,8 @@ export function buildGraphData(
     const isTag = url.startsWith("tags/");
     nodes.push({
       id: url,
-      text: isTag ? "#" + url.substring(5) : data.get(url)?.title || url,
-      tags: isTag ? [] : data.get(url)?.tags || [],
+      text: isTag ? "#" + url.substring(5) : pages.get(url)?.title || url,
+      tags: isTag ? [] : pages.get(url)?.tags || [],
     });
   });
 

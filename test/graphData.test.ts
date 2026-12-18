@@ -62,6 +62,41 @@ describe("buildGraphData", () => {
     expect(graph.links.some((l) => l.target.startsWith("tags/"))).toBe(false);
   });
 
+  describe("tag pages in the content index (tag-page's virtual pages, #46)", () => {
+    const withTagPages = contentBySlug({
+      ...contentIndex,
+      "tags/x": entry("tags/x", "x", []),
+      "tags/y": entry("tags/y", "y", []),
+      "tags/index": entry("tags/index", "Tags", []),
+    });
+
+    it("are left out without showTags, at depth -1", () => {
+      const graph = buildGraphData(withTagPages, "a", { depth: -1, showTags: false });
+      expect(ids(graph)).toEqual(["a", "b", "c", "d"]);
+    });
+
+    it("and in the local graph, also when a page links to one", () => {
+      const linked = new Map(withTagPages);
+      linked.set("c", entry("c", "C", ["tags/y"]));
+      const graph = buildGraphData(linked, "c", { depth: 1 });
+      expect(ids(graph)).toEqual(["b", "c"]);
+      expect(graph.links).toEqual([{ source: "b", target: "c" }]);
+    });
+
+    it("are the tag nodes with showTags (one node per tag), except removeTags", () => {
+      const graph = buildGraphData(withTagPages, "a", {
+        depth: -1,
+        showTags: true,
+        removeTags: ["y"],
+      });
+      expect(ids(graph)).toEqual(["a", "b", "c", "d", "tags/", "tags/x"]);
+      expect(graph.nodes.find((n) => n.id === "tags/x")!.text).toBe("#x");
+      expect(graph.links.filter((l) => l.target === "tags/x")).toEqual([
+        { source: "a", target: "tags/x" },
+      ]);
+    });
+  });
+
   it("counts each node's links", () => {
     const graph = buildGraphData(data, "a", { depth: 1 });
     expect(graph.degree.get("a")).toBe(2);

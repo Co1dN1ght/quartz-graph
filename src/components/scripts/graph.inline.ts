@@ -10,7 +10,10 @@ import { cssColorToRgb } from "./cssColor";
     return getCurrentGraphSlug();
   }
 
-  function loadScript(src, integrity) {
+  // `globalName` is the global the script defines: a site that loads its own copy (self-hosted,
+  // or preloaded) has it already, and nothing is requested from the CDN (#46).
+  function loadScript(src, integrity, globalName) {
+    if (window[globalName]) return Promise.resolve();
     var existing = document.querySelector('script[src="' + src + '"]');
     if (existing) return Promise.resolve();
     return new Promise(function (resolve, reject) {
@@ -36,10 +39,12 @@ import { cssColorToRgb } from "./cssColor";
         loadScript(
           "https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js",
           "sha384-LxfWGZyh6PaLjBRPf7NWiEYs9Mn0UQ6ZmqbLLZhxlOBBNWF2a2K0Pfc5efkrNnhQ",
+          "d3",
         ),
         loadScript(
           "https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js",
           "sha384-IGfYrdVH+mWT/lAfomOiw9gRIY0pOGCN3enQE3TBB6FWluTVVh4hlXDzNotZYUcv",
+          "PIXI",
         ),
       ]).catch(function (err) {
         // Try again on the next render.
@@ -50,8 +55,8 @@ import { cssColorToRgb } from "./cssColor";
     return librariesPromise;
   }
 
-  function showLoadError(container) {
-    container.textContent = "Graph could not load. Check your network connection.";
+  function showLoadError(container, message) {
+    container.textContent = message || "Graph could not load. Check your network connection.";
     container.style.display = "flex";
     container.style.alignItems = "center";
     container.style.justifyContent = "center";
@@ -213,40 +218,68 @@ import { cssColorToRgb } from "./cssColor";
         return 2 + Math.sqrt(degree.get(d.id) || 0);
       }
 
-      var styles = getComputedStyle(document.documentElement);
-      var secondary = resolveColor(styles.getPropertyValue("--secondary").trim(), "#c792ea");
-      var tertiary = resolveColor(styles.getPropertyValue("--tertiary").trim(), "#82aaff");
-      var gray = resolveColor(styles.getPropertyValue("--gray").trim(), "#6c6c6c");
-      var lightgray = resolveColor(styles.getPropertyValue("--lightgray").trim(), "#d4d4d4");
-      var dark = resolveColor(styles.getPropertyValue("--dark").trim(), "#1a1a1a");
-      var light = resolveColor(styles.getPropertyValue("--light").trim(), "#f5f5f5");
-      var bodyFont = styles.getPropertyValue("--bodyFont").trim() || "inherit";
+      var bodyFont =
+        getComputedStyle(document.documentElement).getPropertyValue("--bodyFont").trim() ||
+        "inherit";
 
-      var themed = readGraphColors(graph);
-      var pick = function (key, fallback) {
-        return themed[key] || { color: fallback, alpha: 1 };
-      };
-      var nodeFill = pick("node", gray);
-      var focusedFill = pick("focused", secondary);
-      var tagStroke = pick("tag", tertiary);
-      var lineColor = pick("line", lightgray);
-      var lineHighlight = pick("lineHighlight", gray);
-      var labelColor = pick("text", dark);
-      var visitedFill = { color: tertiary, alpha: 1 };
+      // The theme's colours; read again when the theme changes (#45).
+      var light,
+        nodeFill,
+        focusedFill,
+        tagStroke,
+        lineColor,
+        lineHighlight,
+        labelColor,
+        visitedFill;
+      function readColors() {
+        var styles = getComputedStyle(document.documentElement);
+        var secondary = resolveColor(styles.getPropertyValue("--secondary").trim(), "#c792ea");
+        var tertiary = resolveColor(styles.getPropertyValue("--tertiary").trim(), "#82aaff");
+        var gray = resolveColor(styles.getPropertyValue("--gray").trim(), "#6c6c6c");
+        var lightgray = resolveColor(styles.getPropertyValue("--lightgray").trim(), "#d4d4d4");
+        var dark = resolveColor(styles.getPropertyValue("--dark").trim(), "#1a1a1a");
+        light = resolveColor(styles.getPropertyValue("--light").trim(), "#f5f5f5");
+
+        var themed = readGraphColors(graph);
+        var pick = function (key, fallback) {
+          return themed[key] || { color: fallback, alpha: 1 };
+        };
+        nodeFill = pick("node", gray);
+        focusedFill = pick("focused", secondary);
+        tagStroke = pick("tag", tertiary);
+        lineColor = pick("line", lightgray);
+        lineHighlight = pick("lineHighlight", gray);
+        labelColor = pick("text", dark);
+        visitedFill = { color: tertiary, alpha: 1 };
+      }
 
       var app = new PIXI.Application();
-      await app.init({
-        width: width,
-        height: height,
-        antialias: true,
-        backgroundAlpha: 0,
-        resolution: window.devicePixelRatio || 1,
-        autoDensity: true,
-        eventMode: "static",
-        // Rendered on demand (see requestRender), not on every frame: a graph at
-        // rest costs nothing.
-        autoStart: false,
-      });
+      try {
+        await app.init({
+          width: width,
+          height: height,
+          antialias: true,
+          backgroundAlpha: 0,
+          resolution: window.devicePixelRatio || 1,
+          autoDensity: true,
+          eventMode: "static",
+          // Rendered on demand (see requestRender), not on every frame: a graph at
+          // rest costs nothing.
+          autoStart: false,
+        });
+      } catch (err) {
+        // No WebGL / WebGPU (disabled, blocked, or a GPU-less headless browser): say so
+        // instead of leaving an empty box (#46).
+        console.error("[Graph] Could not start the renderer:", err);
+        try {
+          app.destroy(true);
+        } catch (_) {
+          // nothing was created
+        }
+        showLoadError(graph, "Graph could not be drawn: this browser could not start WebGL.");
+        return function () {};
+      }
+      readColors();
       app.ticker.stop();
       // PixiJS's system ticker (pointer-over checks, the renderer's scheduled GC tasks) would
       // otherwise keep a requestAnimationFrame loop running for as long as a graph exists, idle
@@ -291,8 +324,12 @@ import { cssColorToRgb } from "./cssColor";
       var dragStartTime = 0;
       var dragging = false;
       var currentTransform = d3.zoomIdentity;
-      // Labels fade in when zoomed in (and show for the hovered node).
-      var zoomLabelOpacity = 0;
+      // Labels fade in when zoomed in (and show for the hovered node). Also before the first
+      // zoom: `opacityScale` applies to the initial view too (#46).
+      function labelOpacity(k) {
+        return Math.max((k * opacityScale - 1) / 3.75, 0);
+      }
+      var zoomLabelOpacity = labelOpacity(currentTransform.k);
 
       function nodeColor(d) {
         var isCurrent = d.id === slug;
@@ -437,19 +474,35 @@ import { cssColorToRgb } from "./cssColor";
         app.render();
       }
 
-      for (var i = 0; i < nodes.length; i++) {
-        var node = nodes[i];
-        var isTagNode = node.id.startsWith("tags/");
+      function drawNode(gfx, node) {
         var color = nodeColor(node);
-
-        var gfx = new PIXI.Graphics();
+        gfx.clear();
         gfx.circle(0, 0, nodeRadius(node));
-        if (isTagNode) {
+        if (node.id.startsWith("tags/")) {
           gfx.fill({ color: light });
           gfx.stroke({ width: 2, color: color.color, alpha: color.alpha });
         } else {
           gfx.fill({ color: color.color, alpha: color.alpha });
         }
+      }
+
+      // The theme changed: new colours for the same graph, which keeps its zoom, pan and
+      // layout (#45).
+      function recolor() {
+        if (stopAnimation) return;
+        readColors();
+        for (var i = 0; i < nodeRenderData.length; i++) {
+          var n = nodeRenderData[i];
+          drawNode(n.gfx, n.simulationData);
+          if (n.label) n.label.style.fill = labelColor.color;
+        }
+        requestRender();
+      }
+
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        var gfx = new PIXI.Graphics();
+        drawNode(gfx, node);
 
         gfx.eventMode = "static";
         gfx.cursor = "pointer";
@@ -545,7 +598,7 @@ import { cssColorToRgb } from "./cssColor";
           currentTransform = event.transform;
           stage.scale.set(currentTransform.k, currentTransform.k);
           stage.position.set(currentTransform.x, currentTransform.y);
-          zoomLabelOpacity = Math.max((currentTransform.k * opacityScale - 1) / 3.75, 0);
+          zoomLabelOpacity = labelOpacity(currentTransform.k);
           requestRender();
         };
 
@@ -593,6 +646,7 @@ import { cssColorToRgb } from "./cssColor";
       simulation.on("tick", requestRender);
       simulation.restart();
       requestRender();
+      dispose.recolor = recolor;
       return dispose;
     }
 
@@ -801,10 +855,12 @@ import { cssColorToRgb } from "./cssColor";
     document.addEventListener("nav", handleNavOnce);
     document.addEventListener("render", handleNav);
 
+    // Recolour the graphs drawn (local and global), keeping their zoom, pan and layout (#45).
+    // A graph not drawn yet reads the colours when it is.
     function handleThemeChange() {
-      renderLocal();
-      if (anyGlobalGraphActive()) {
-        showGlobalGraph();
+      var drawn = localCleanups.concat(globalCleanups);
+      for (var i = 0; i < drawn.length; i++) {
+        if (drawn[i].recolor) drawn[i].recolor();
       }
     }
     document.addEventListener("themechange", handleThemeChange);
