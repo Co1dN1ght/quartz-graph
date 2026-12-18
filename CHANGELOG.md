@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+### Patch Changes
+
+- 4a2aa21: Switching between light and dark mode recolours the graph in place: the local graph and an open global graph keep their zoom, pan and layout (#45).
+- 3670844: The graph no longer loads d3 or PixiJS from the CDN when the page already has them (window.d3 / window.PIXI), applies opacityScale to the labels of the first render, shows a message instead of an empty box when PixiJS cannot start a renderer, and leaves tag pages (tags/*) out of the graph when showTags is off (#46).
+
 ## 1.1.1
 
 ### Patch Changes
