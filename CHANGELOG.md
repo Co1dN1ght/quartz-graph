@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+### Patch Changes
+
+- 18148d8: The graph's canvas follows its container's size: resizing the window no longer leaves it at its first width (wider than its column after narrowing, so the page scrolled sideways).
+
 ## 1.1.0
 
 ### Minor Changes
