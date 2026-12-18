@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+### Minor Changes
+
+- 275d251: On Quartz 5.6 and later, the icon is served from Quartz's shared, cached icon file instead of being inlined in every page. Older Quartz versions keep drawing it inline.
+
+### Patch Changes
+
+- 895e07a: Smaller pages: the icon's path data is rounded to the precision it is drawn at, and attributes an inline SVG doesn't use (`xmlns:xlink`, `version`, `x`/`y`, `xml:space`, `enable-background`) are gone. It looks the same.
+
 ## 1.0.11
 
 ### Patch Changes
