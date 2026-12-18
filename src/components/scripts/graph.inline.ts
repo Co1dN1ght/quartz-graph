@@ -309,9 +309,11 @@ import { cssColorToRgb } from "./cssColor";
 
       var renderQueued = false;
       var stopAnimation = false;
+      var resizeObserver = null;
       var dispose = function () {
         stopAnimation = true;
         simulation.stop();
+        if (resizeObserver) resizeObserver.disconnect();
         try {
           app.destroy(true);
         } catch (_) {
@@ -557,6 +559,33 @@ import { cssColorToRgb } from "./cssColor";
           .on("zoom", zoomed);
 
         d3.select(app.canvas).call(zoom);
+      }
+
+      // The canvas follows its container's size (#42): the window was resized, or the layout
+      // around the graph changed. width and height are read wherever the graph is drawn or
+      // hit-tested (it is centred on width / 2, height / 2), so updating them, the renderer
+      // and the zoom extent is enough; a frame is rendered at the new size.
+      if (typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(function () {
+          var newWidth = graph.offsetWidth;
+          var newHeight = Math.max(graph.offsetHeight, 250);
+          // hidden (display: none) or unchanged: keep the canvas as it is
+          if (newWidth === 0 || (newWidth === width && newHeight === height)) return;
+          width = newWidth;
+          height = newHeight;
+          app.renderer.resize(width, height);
+          if (zoom) {
+            zoom.extent([
+              [0, 0],
+              [width, height],
+            ]);
+          }
+          if (enableRadial) {
+            simulation.force("radial").radius((Math.min(width, height) / 2) * 0.8);
+          }
+          requestRender();
+        });
+        resizeObserver.observe(graph);
       }
 
       // The simulation's timer runs until the layout settles (and again while a node is
