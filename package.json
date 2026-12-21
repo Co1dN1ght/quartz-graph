@@ -107,7 +107,11 @@
         "showTags": true,
         "removeTags": [],
         "focusOnHover": false,
-        "enableRadial": false
+        "enableRadial": false,
+        "colorGroups": [],
+        "excludePaths": [],
+        "nodeSizeMultiplier": 1,
+        "lineSizeMultiplier": 1
       },
       "globalGraph": {
         "drag": true,
@@ -122,7 +126,11 @@
         "showTags": true,
         "removeTags": [],
         "focusOnHover": true,
-        "enableRadial": true
+        "enableRadial": true,
+        "colorGroups": [],
+        "excludePaths": [],
+        "nodeSizeMultiplier": 1,
+        "lineSizeMultiplier": 1
       }
     },
     "components": {
@@ -138,6 +146,12 @@
       },
       "globalGraph": {
         "type": "object"
+      },
+      "colorGroups": {
+        "type": "array"
+      },
+      "excludePaths": {
+        "type": "array"
       }
     }
   },

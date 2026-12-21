@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildGraphData,
   collectEdges,
+  colorForNode,
   contentBySlug,
   neighbourhood,
+  parseObsidianQuery,
   type GraphContentEntry,
 } from "../src/components/scripts/graphData";
 
@@ -127,6 +129,75 @@ describe("buildGraphData", () => {
       // without a title: the slug
       { id: "notes/a", text: "notes/a", tags: [] },
     ]);
+  });
+
+  describe("Obsidian color groups and path exclusions", () => {
+    const colored = contentBySlug({
+      "linear/concepts/a": {
+        ...entry("linear/concepts/a", "A", [], ["章/一", "概念"]),
+        filePath: "linear/concepts/a.md",
+      },
+      "linear/concepts/b": {
+        ...entry("linear/concepts/b", "B", [], ["章/二"]),
+        filePath: "linear/concepts/b.md",
+      },
+      "linear/analyses/c": {
+        ...entry("linear/analyses/c", "C", [], []),
+        filePath: "linear/analyses/c.md",
+      },
+      "linear/sources/s": {
+        ...entry("linear/sources/s", "S", [], []),
+        filePath: "linear/sources/s.md",
+      },
+    });
+    const options = {
+      depth: -1,
+      excludePaths: ["/sources/"],
+      colorGroups: [
+        { query: 'path:"linear/concepts" tag:#章/一', color: "#111111" },
+        { query: 'path:"linear/concepts"', color: "#222222" },
+        { query: 'path:"linear/analyses"', color: "#333333" },
+      ],
+    };
+
+    it("parses quoted paths and tags, with optional negation", () => {
+      expect(parseObsidianQuery('path:"linear/concepts" tag:#章/一 -tag:#草图')).toEqual([
+        { negated: false, kind: "path", value: "linear/concepts" },
+        { negated: false, kind: "tag", value: "章/一" },
+        { negated: true, kind: "tag", value: "草图" },
+      ]);
+      expect(parseObsidianQuery('path:"资料摘要 sources"')).toEqual([
+        { negated: false, kind: "path", value: "资料摘要 sources" },
+      ]);
+    });
+
+    it("uses the first matching group and matches tags from the content index", () => {
+      expect(colorForNode(options.colorGroups, { id: "linear/concepts/a", tags: ["章/一"] })).toBe(
+        "#111111",
+      );
+      expect(colorForNode(options.colorGroups, { id: "linear/concepts/b", tags: ["章/二"] })).toBe(
+        "#222222",
+      );
+      expect(colorForNode(options.colorGroups, { id: "linear/analyses/c", tags: [] })).toBe(
+        "#333333",
+      );
+      expect(colorForNode(options.colorGroups, { id: "other/d", tags: ["章/一"] })).toBeUndefined();
+    });
+
+    it("drops excluded pages and their links before building the graph", () => {
+      const graph = buildGraphData(colored, "linear/concepts/a", options);
+      expect(ids(graph)).toEqual(["linear/analyses/c", "linear/concepts/a", "linear/concepts/b"]);
+      expect(graph.nodes.find((n) => n.id === "linear/concepts/a")!.color).toBe("#111111");
+      expect(graph.nodes.find((n) => n.id === "linear/concepts/b")!.color).toBe("#222222");
+      const linked = new Map(colored);
+      linked.set("linear/concepts/a", {
+        ...linked.get("linear/concepts/a")!,
+        links: ["linear/sources/s", "linear/concepts/b"],
+      });
+      const trimmed = buildGraphData(linked, "linear/concepts/a", options);
+      expect(ids(trimmed)).toEqual(["linear/analyses/c", "linear/concepts/a", "linear/concepts/b"]);
+      expect(trimmed.links).toEqual([{ source: "linear/concepts/a", target: "linear/concepts/b" }]);
+    });
   });
 });
 

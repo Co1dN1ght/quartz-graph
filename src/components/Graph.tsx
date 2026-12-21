@@ -23,9 +23,15 @@ export interface D3Config {
   showTags: boolean;
   focusOnHover?: boolean;
   enableRadial?: boolean;
+  colorGroups: { query: string; color: string }[];
+  excludePaths: string[];
+  nodeSizeMultiplier: number;
+  lineSizeMultiplier: number;
 }
 
 export interface GraphOptions {
+  colorGroups?: { query: string; color: string }[];
+  excludePaths?: string[];
   localGraph?: Partial<D3Config>;
   globalGraph?: Partial<D3Config>;
 }
@@ -45,6 +51,10 @@ const defaultOptions: GraphOptions = {
     removeTags: [],
     focusOnHover: false,
     enableRadial: false,
+    colorGroups: [],
+    excludePaths: [],
+    nodeSizeMultiplier: 1,
+    lineSizeMultiplier: 1,
   },
   globalGraph: {
     drag: true,
@@ -60,6 +70,10 @@ const defaultOptions: GraphOptions = {
     removeTags: [],
     focusOnHover: true,
     enableRadial: true,
+    colorGroups: [],
+    excludePaths: [],
+    nodeSizeMultiplier: 1,
+    lineSizeMultiplier: 1,
   },
 };
 
@@ -71,8 +85,12 @@ const globalGraphIcon = (
 
 export default ((userOpts?: Partial<GraphOptions>) => {
   const Graph: QuartzComponent = ({ displayClass, cfg }: QuartzComponentProps) => {
-    const localGraph = { ...defaultOptions.localGraph, ...userOpts?.localGraph };
-    const globalGraph = { ...defaultOptions.globalGraph, ...userOpts?.globalGraph };
+    const shared = {
+      ...(userOpts?.colorGroups !== undefined ? { colorGroups: userOpts.colorGroups } : {}),
+      ...(userOpts?.excludePaths !== undefined ? { excludePaths: userOpts.excludePaths } : {}),
+    };
+    const localGraph = { ...defaultOptions.localGraph, ...shared, ...userOpts?.localGraph };
+    const globalGraph = { ...defaultOptions.globalGraph, ...shared, ...userOpts?.globalGraph };
 
     return (
       <div class={classNames(displayClass, "graph")}>

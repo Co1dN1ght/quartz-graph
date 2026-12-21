@@ -191,6 +191,8 @@ import { cssColorToRgb } from "./cssColor";
         depth: depth,
         showTags: showTags,
         removeTags: removeTags,
+        excludePaths: config.excludePaths,
+        colorGroups: config.colorGroups,
       });
 
       var nodes = [];
@@ -200,6 +202,7 @@ import { cssColorToRgb } from "./cssColor";
           id: n.id,
           text: n.text,
           tags: n.tags,
+          color: n.color,
           x: Math.random() * width - width / 2,
           y: Math.random() * height - height / 2,
           vx: 0,
@@ -214,8 +217,10 @@ import { cssColorToRgb } from "./cssColor";
       });
 
       var degree = graphData.degree;
+      var nodeSizeMultiplier = config.nodeSizeMultiplier;
+      var lineSizeMultiplier = config.lineSizeMultiplier;
       function nodeRadius(d) {
-        return 2 + Math.sqrt(degree.get(d.id) || 0);
+        return (2 + Math.sqrt(degree.get(d.id) || 0)) * nodeSizeMultiplier;
       }
 
       var bodyFont =
@@ -333,10 +338,12 @@ import { cssColorToRgb } from "./cssColor";
 
       function nodeColor(d) {
         var isCurrent = d.id === slug;
-        if (isCurrent) {
-          return focusedFill;
-        } else if (d.id.startsWith("tags/")) {
+        if (d.id.startsWith("tags/")) {
           return tagStroke;
+        } else if (d.color) {
+          return { color: d.color, alpha: 1 };
+        } else if (isCurrent) {
+          return focusedFill;
         } else if (visited.has(d.id)) {
           return visitedFill;
         } else {
@@ -423,11 +430,15 @@ import { cssColorToRgb } from "./cssColor";
         }
         var dim = hoveredNodeId !== null ? 0.2 : 1;
         if (graphLinks.length > 0) {
-          linkGfx.stroke({ width: 1, color: lineColor.color, alpha: dim * lineColor.alpha });
+          linkGfx.stroke({
+            width: lineSizeMultiplier,
+            color: lineColor.color,
+            alpha: dim * lineColor.alpha,
+          });
         }
         if (anyActive) {
           activeLinkGfx.stroke({
-            width: 1,
+            width: lineSizeMultiplier,
             color: lineHighlight.color,
             alpha: lineHighlight.alpha,
           });

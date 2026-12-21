@@ -8,6 +8,14 @@ export interface GraphContentEntry {
   title?: string;
   links?: string[];
   tags?: string[];
+  filePath?: string;
+}
+
+export interface ColorGroup {
+  /** Obsidian graph color-group query, e.g. `path:"folder/" tag:#one`. */
+  query: string;
+  /** CSS color for nodes matching the query. */
+  color: string;
 }
 
 export interface GraphDataOptions {
@@ -17,6 +25,10 @@ export interface GraphDataOptions {
   showTags?: boolean;
   /** Tags left out of the graph (as in the content index, e.g. `x`). */
   removeTags?: string[];
+  /** Substrings of a page's slug or filePath; matching pages are left out of the graph. */
+  excludePaths?: string[];
+  /** Obsidian-style color groups; the first matching group colors a page node. */
+  colorGroups?: ColorGroup[];
 }
 
 export interface GraphEdge {
@@ -30,6 +42,58 @@ export interface GraphNodeData {
   /** The page's title, or `#tag`. */
   text: string;
   tags: string[];
+  color?: string;
+}
+
+export interface ObsidianQueryClause {
+  negated: boolean;
+  kind: "path" | "tag";
+  value: string;
+}
+
+/** Parse the `path:"…"` / `tag:#…` clauses of an Obsidian graph color-group query. */
+export function parseObsidianQuery(query: string): ObsidianQueryClause[] {
+  const clauses: ObsidianQueryClause[] = [];
+  const re = /(-?)(path|tag):(?:"([^"]*)"|#?([^\s]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(query)) !== null) {
+    const negated = match[1] === "-";
+    const kind = match[2] as "path" | "tag";
+    const raw = match[3] !== undefined ? match[3] : (match[4] ?? "");
+    const value = kind === "tag" ? raw.replace(/^#/, "") : raw;
+    if (value !== "") clauses.push({ negated, kind, value });
+  }
+  return clauses;
+}
+
+function queryMatches(
+  clauses: ObsidianQueryClause[],
+  entry: { id: string; filePath?: string; tags?: string[] },
+): boolean {
+  for (const clause of clauses) {
+    let matches: boolean;
+    if (clause.kind === "path") {
+      const path = entry.filePath ?? entry.id;
+      matches = path.includes(clause.value);
+    } else {
+      const wanted = clause.value.toLowerCase();
+      matches = (entry.tags ?? []).some((tag) => tag.toLowerCase() === wanted);
+    }
+    if (clause.negated ? matches : !matches) return false;
+  }
+  return true;
+}
+
+/** First color group matching a page, or undefined when none does. */
+export function colorForNode(
+  colorGroups: ColorGroup[],
+  entry: { id: string; filePath?: string; tags?: string[] },
+): string | undefined {
+  for (const group of colorGroups) {
+    const clauses = parseObsidianQuery(group.query);
+    if (clauses.length > 0 && queryMatches(clauses, entry)) return group.color;
+  }
+  return undefined;
 }
 
 export interface GraphData {
@@ -120,18 +184,17 @@ export function buildGraphData(
 ): GraphData {
   // Tag pages (`tags/<tag>`, e.g. tag-page's virtual pages, which are in the content index) are
   // tag nodes: left out without `showTags`, and for `removeTags` (#46).
-  const { showTags = false, removeTags = [] } = options;
+  const { showTags = false, removeTags = [], excludePaths = [], colorGroups = [] } = options;
   const hiddenTags = new Set<string>(
     removeTags.map((tag) => simplifySlug(("tags/" + tag) as never)),
   );
   const hidden = (slug: string) => slug.startsWith("tags/") && (!showTags || hiddenTags.has(slug));
-  let pages = data;
-  if ([...data.keys()].some(hidden)) {
-    pages = new Map();
-    data.forEach((entry, slug) => {
-      if (!hidden(slug)) pages.set(slug, entry);
-    });
-  }
+  const excluded = (slug: string, entry: GraphContentEntry | undefined) =>
+    excludePaths.some((part) => slug.includes(part) || (entry?.filePath ?? "").includes(part));
+  const pages = new Map<string, GraphContentEntry>();
+  data.forEach((entry, slug) => {
+    if (!hidden(slug) && !excluded(slug, entry)) pages.set(slug, entry);
+  });
 
   const { links, adjacency, tags } = collectEdges(pages, options);
 
@@ -146,11 +209,22 @@ export function buildGraphData(
   const nodes: GraphNodeData[] = [];
   shown.forEach((url) => {
     const isTag = url.startsWith("tags/");
-    nodes.push({
+    const page = pages.get(url);
+    const tags = isTag ? [] : page?.tags || [];
+    const node: GraphNodeData = {
       id: url,
-      text: isTag ? "#" + url.substring(5) : pages.get(url)?.title || url,
-      tags: isTag ? [] : pages.get(url)?.tags || [],
-    });
+      text: isTag ? "#" + url.substring(5) : page?.title || url,
+      tags,
+    };
+    if (!isTag) {
+      const color = colorForNode(colorGroups, {
+        id: url,
+        filePath: page?.filePath,
+        tags,
+      });
+      if (color !== undefined) node.color = color;
+    }
+    nodes.push(node);
   });
 
   const graphLinks = links.filter((link) => shown.has(link.source) && shown.has(link.target));

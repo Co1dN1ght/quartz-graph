@@ -53,6 +53,10 @@ describe("the graph script's settings", () => {
       showTags: true,
       focusOnHover: true,
       enableRadial: true,
+      colorGroups: [{ query: 'path:"notes/" tag:#ch1', color: "#2563eb" }],
+      excludePaths: ["raw"],
+      nodeSizeMultiplier: 1.4,
+      lineSizeMultiplier: 0.75,
     };
     expect(readGraphConfig(given)).toEqual(given);
   });
@@ -72,6 +76,10 @@ describe("the graph script's settings", () => {
       showTags: true,
       focusOnHover: false,
       enableRadial: false,
+      colorGroups: [],
+      excludePaths: [],
+      nodeSizeMultiplier: 1,
+      lineSizeMultiplier: 1,
     });
     expect(readGraphConfig(undefined).centerForce).toBe(0.3);
     expect(readGraphConfig({ centerForce: null, removeTags: null }).centerForce).toBe(0.3);
@@ -81,5 +89,23 @@ describe("the graph script's settings", () => {
     expect(readGraphConfig({ scale: 0 }).scale).toBe(1);
     expect(readGraphConfig({ scale: -1 }).scale).toBe(1);
     expect(readGraphConfig({ scale: 0.2 }).scale).toBe(0.2);
+  });
+
+  it("drops malformed color groups and keeps string lists", () => {
+    const config = readGraphConfig({
+      colorGroups: [
+        { query: 'path:"a/"', color: "#123456" },
+        { query: 42, color: "#ffffff" },
+        { query: "tag:#x" },
+        null,
+      ],
+      excludePaths: ["raw", 7, null],
+      nodeSizeMultiplier: 0,
+      lineSizeMultiplier: -1,
+    });
+    expect(config.colorGroups).toEqual([{ query: 'path:"a/"', color: "#123456" }]);
+    expect(config.excludePaths).toEqual(["raw"]);
+    expect(config.nodeSizeMultiplier).toBe(1);
+    expect(config.lineSizeMultiplier).toBe(1);
   });
 });

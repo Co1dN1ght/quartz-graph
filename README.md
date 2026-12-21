@@ -67,16 +67,49 @@ interface D3Config {
   focusOnHover?: boolean;
   /** Enable radial layout */
   enableRadial?: boolean;
+  /** Obsidian-style color groups (`path:"…"`, `tag:#…`); first match colors a node */
+  colorGroups?: { query: string; color: string }[];
+  /** Substrings of a page's path; matching pages are left out of the graph */
+  excludePaths?: string[];
+  /** Multiply node radius */
+  nodeSizeMultiplier?: number;
+  /** Multiply link width */
+  lineSizeMultiplier?: number;
 }
 
 // Defaults (local / global): drag true, zoom true, depth 1 / -1, scale 1.1 / 0.9,
 // repelForce 0.5, centerForce 0.3 / 0.2, linkDistance 30, fontSize 0.6, opacityScale 1,
-// removeTags [], showTags true, focusOnHover false / true, enableRadial false / true
+// removeTags [], showTags true, focusOnHover false / true, enableRadial false / true,
+// colorGroups [], excludePaths [], nodeSizeMultiplier 1, lineSizeMultiplier 1
 
 interface GraphOptions {
+  colorGroups?: { query: string; color: string }[]; // Shared by both graphs
+  excludePaths?: string[]; // Shared by both graphs
   localGraph?: Partial<D3Config>; // Local page graph config
   globalGraph?: Partial<D3Config>; // Global graph config
 }
+```
+
+### Obsidian color groups and exclusions
+
+`colorGroups` accepts Obsidian's graph color-group syntax with `path:"…"` and `tag:#…`
+clauses (optionally negated with `-`). The first matching group colors a node; pages are
+matched by their path and frontmatter tags. `excludePaths` drops any page whose slug or file
+path contains one of the given substrings, before links and nodes are built.
+
+```yaml title="quartz.config.yaml"
+plugins:
+  - source: github:me/my-graph-fork
+    enabled: true
+    options:
+      excludePaths: ["资料摘要 sources", "报告 reports"]
+      colorGroups:
+        - query: 'path:"线性代数/知识库 wiki/概念 concepts" tag:#章/一'
+          color: "#2563eb"
+      globalGraph:
+        showTags: false
+        nodeSizeMultiplier: 1.4
+        lineSizeMultiplier: 0.75
 ```
 
 ## Default Behavior
@@ -121,6 +154,9 @@ This is a first-party Quartz community plugin. It serves as both:
 
 1. A production-ready Graph View component
 2. A reference implementation for building Quartz community plugins
+
+This fork adds Obsidian color groups and path exclusions on top of upstream
+`@quartz-community/graph`; see the option list above.
 
 To build locally:
 

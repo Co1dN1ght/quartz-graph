@@ -2,6 +2,8 @@
 // writes every option with its default; a value is replaced only when it is missing, so an
 // explicit `0` (`centerForce: 0`, `repelForce: 0`) or `false` is kept.
 
+import type { ColorGroup } from "./graphData";
+
 export interface GraphConfig {
   drag: boolean;
   zoom: boolean;
@@ -16,6 +18,10 @@ export interface GraphConfig {
   showTags: boolean;
   focusOnHover: boolean;
   enableRadial: boolean;
+  colorGroups: ColorGroup[];
+  excludePaths: string[];
+  nodeSizeMultiplier: number;
+  lineSizeMultiplier: number;
 }
 
 const isNumber = (value: unknown): value is number =>
@@ -23,6 +29,28 @@ const isNumber = (value: unknown): value is number =>
 const number = (value: unknown, fallback: number) => (isNumber(value) ? value : fallback);
 const boolean = (value: unknown, fallback: boolean) =>
   typeof value === "boolean" ? value : fallback;
+const positive = (value: unknown, fallback: number) =>
+  isNumber(value) && value > 0 ? value : fallback;
+
+function readColorGroups(value: unknown): ColorGroup[] {
+  if (!Array.isArray(value)) return [];
+  const groups: ColorGroup[] = [];
+  for (const item of value) {
+    if (item && typeof item === "object") {
+      const record = item as Record<string, unknown>;
+      if (typeof record.query === "string" && typeof record.color === "string") {
+        groups.push({ query: record.query, color: record.color });
+      }
+    }
+  }
+  return groups;
+}
+
+function readStrings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
 
 export function readGraphConfig(raw: Record<string, unknown> | null | undefined): GraphConfig {
   const config = raw ?? {};
@@ -42,5 +70,9 @@ export function readGraphConfig(raw: Record<string, unknown> | null | undefined)
     showTags: boolean(config.showTags, true),
     focusOnHover: boolean(config.focusOnHover, false),
     enableRadial: boolean(config.enableRadial, false),
+    colorGroups: readColorGroups(config.colorGroups),
+    excludePaths: readStrings(config.excludePaths),
+    nodeSizeMultiplier: positive(config.nodeSizeMultiplier, 1),
+    lineSizeMultiplier: positive(config.lineSizeMultiplier, 1),
   };
 }
